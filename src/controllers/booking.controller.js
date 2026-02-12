@@ -86,47 +86,134 @@ export async function createBooking(req, res) {
 }
 
 export async function cancelBooking(req, res) {
+    try {
+        const { bookingId } = req.params;
+
+        const booking = await prisma.booking.findUnique({
+            where: { id: bookingId }
+        });
+
+        if (!booking) {
+            return failure(res, "BOOKING_NOT_FOUND", 404);
+        }
+
+        if (booking.userId !== req.user.id) {
+            return failure(res, "FORBIDDEN", 403);
+        }
+
+        if (booking.status === "cancelled") {
+            return failure(res, "BOOKING_ALREADY_CANCELLED", 400);
+        }
+
+        const now = new Date();
+        const checkIn = new Date(booking.checkInDate);
+
+        const hoursUntilCheckIn =
+            (checkIn - now) / (1000 * 60 * 60);
+
+        if (hoursUntilCheckIn < 24) {
+            return failure(res, "CANNOT_CANCEL_WITHIN_24H", 400);
+        }
+
+        const updated = await prisma.booking.update({
+            where: { id: bookingId },
+            data: {
+                status: "cancelled",
+                cancelledAt: new Date()
+            }
+        });
+
+        return success(res, updated);
+
+    } catch (err) {
+        console.error("Cancel booking error:", err);
+        return failure(res, "INTERNAL_ERROR", 500);
+    }
+}
+
+export async function getAllBooking(req, res) {
   try {
-    const { bookingId } = req.params;
+    const userId = req.user.id;
 
-    const booking = await prisma.booking.findUnique({
-      where: { id: bookingId }
-    });
+    const {
+      status,
+      from,
+      to,
+      page = "1",
+      limit = "10"
+    } = req.query;
 
-    if (!booking) {
-      return failure(res, "BOOKING_NOT_FOUND", 404);
+    const pageNum = Math.max(parseInt(page) || 1, 1);
+    const limitNum = Math.min(Math.max(parseInt(limit) || 10, 1), 50);
+    const skip = (pageNum - 1) * limitNum;
+
+    const where = {
+      userId
+    };
+
+    if (status) {
+      where.status = status;
     }
 
-    if (booking.userId !== req.user.id) {
-      return failure(res, "FORBIDDEN", 403);
-    }
+    if (from || to) {
+      where.checkInDate = {};
 
-    if (booking.status === "cancelled") {
-      return failure(res, "BOOKING_ALREADY_CANCELLED", 400);
-    }
-
-    const now = new Date();
-    const checkIn = new Date(booking.checkInDate);
-
-    const hoursUntilCheckIn =
-      (checkIn - now) / (1000 * 60 * 60);
-
-    if (hoursUntilCheckIn < 24) {
-      return failure(res, "CANNOT_CANCEL_WITHIN_24H", 400);
-    }
-
-    const updated = await prisma.booking.update({
-      where: { id: bookingId },
-      data: {
-        status: "cancelled",
-        cancelledAt: new Date()
+      if (from) {
+        const fromDate = new Date(from);
+        if (!isNaN(fromDate)) {
+          where.checkInDate.gte = fromDate;
+        }
       }
+
+      if (to) {
+        const toDate = new Date(to);
+        if (!isNaN(toDate)) {
+          where.checkInDate.lte = toDate;
+        }
+      }
+    }
+
+    const [total, bookings] = await prisma.$transaction([
+      prisma.booking.count({ where }),
+      prisma.booking.findMany({
+        where,
+        skip,
+        take: limitNum,
+        orderBy: {
+          checkInDate: "desc"
+        },
+        include: {
+          room: {
+            select: {
+              id: true,
+              roomNumber: true,
+              roomType: true,
+              pricePerNight: true
+            }
+          },
+          hotel: {
+            select: {
+              id: true,
+              name: true,
+              city: true,
+              country: true
+            }
+          }
+        }
+      })
+    ]);
+
+    return success(res, {
+      page: pageNum,
+      limit: limitNum,
+      total,
+      pages: Math.ceil(total / limitNum),
+      bookings
     });
 
-    return success(res, updated);
-
-  } catch (err) {
-    console.error("Cancel booking error:", err);
+  } catch (error) {
+    console.error("Get all bookings error:", error);
     return failure(res, "INTERNAL_ERROR", 500);
   }
 }
+
