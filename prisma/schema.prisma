@@ -1,0 +1,114 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Looking for ways to speed up your queries, or scale easily with your serverless or edge functions?
+// Try Prisma Accelerate: https://pris.ly/cli/accelerate-init
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id        String    @id @default(cuid())
+  name      String
+  email     String    @unique
+  password  String
+  role      Role
+  phone     String?
+  createdAt DateTime  @default(now())
+  hotels    Hotel[]
+  bookings  Booking[]
+  reviews   Review[]
+}
+
+model Hotel {
+  id           String   @id @default(cuid())
+  name         String
+  city         String
+  country      String
+  description  String?
+  rating       Float    @default(0)
+  totalReviews Int      @default(0)
+  createdAt    DateTime @default(now())
+
+  ownerId String
+  owner   User   @relation(fields: [ownerId], references: [id])
+
+  rooms    Room[]
+  reviews  Review[]
+  bookings Booking[]
+}
+
+model Room {
+  id            String   @id @default(cuid())
+  roomNumber    String
+  roomType      String
+  pricePerNight Float
+  maxOccupancy  Int
+  createdAt     DateTime @default(now())
+
+  hotelId String
+  hotel   Hotel  @relation(fields: [hotelId], references: [id])
+
+  bookings Booking[]
+
+  @@unique([hotelId, roomNumber])
+}
+
+model Booking {
+  id String @id @default(cuid())
+
+  userId String
+  user   User   @relation(fields: [userId], references: [id])
+
+  roomId String
+  room   Room   @relation(fields: [roomId], references: [id])
+
+  hotelId String
+  hotel   Hotel  @relation(fields: [hotelId], references: [id])
+
+  checkInDate  DateTime
+  checkOutDate DateTime
+
+  guests     Int
+  totalPrice Float
+
+  status      BookingStatus @default(confirmed)
+  cancelledAt DateTime?
+
+  createdAt DateTime @default(now())
+  review    Review?
+}
+
+model Review {
+  id String @id @default(cuid())
+
+  userId String
+  user   User   @relation(fields: [userId], references: [id])
+
+  bookingId String  @unique
+  booking   Booking @relation(fields: [bookingId], references: [id])
+
+  hotelId String
+  hotel   Hotel  @relation(fields: [hotelId], references: [id])
+
+  rating  Int
+  comment String?
+
+  createdAt DateTime @default(now())
+}
+
+enum Role {
+  customer
+  owner
+}
+
+enum BookingStatus {
+  confirmed
+  cancelled
+}
